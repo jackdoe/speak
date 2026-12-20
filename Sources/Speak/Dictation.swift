@@ -15,7 +15,7 @@ import Foundation
     private let recognizer: Recognizer
     private let status: StatusItem
     private let worker = DispatchQueue(label: "speak.transcription", qos: .userInteractive)
-    private var recording: (start: Int, target: Target)?
+    private var recording: (start: Int, target: Target, muted: Bool)?
     private var pending = 0
 
     init(ring: Ring, recognizer: Recognizer, status: StatusItem) {
@@ -27,19 +27,20 @@ import Foundation
     func hold(_ target: Target, pressed: Bool) {
         Log.debug("\(target) \(pressed ? "pressed" : "released")")
         if pressed, recording == nil {
-            recording = (max(0, ring.now - Self.preroll), target)
+            recording = (max(0, ring.now - Self.preroll), target, Output.mute())
         } else if !pressed, let recording, recording.target == target {
             self.recording = nil
             pending += 1
-            transcribe(from: recording.start, to: ring.now + Self.tail, target)
+            transcribe(from: recording.start, to: ring.now + Self.tail, target, unmuting: recording.muted)
         }
         settle()
     }
 
-    private func transcribe(from start: Int, to end: Int, _ target: Target) {
+    private func transcribe(from start: Int, to end: Int, _ target: Target, unmuting: Bool) {
         let deadline = Date.now.addingTimeInterval(Double(Self.tail) / Double(Recognizer.rate) + Self.patience)
         worker.async { [ring, recognizer] in
             let samples = ring.slice(from: start, to: end, waitingUntil: deadline)
+            if unmuting { Output.unmute() }
             let began = ContinuousClock.now
             var text = ""
             do {
